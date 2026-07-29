@@ -1,88 +1,196 @@
-# TaskFlow - Task Management Mini App
+# 🚀 TaskFlow — Full-Stack Production Task Management Platform
 
-![TaskFlow](/task-management-mini-app/public/favicon.ico) <!-- Placeholder, replace with actual banner if available -->
+[![Node.js](https://img.shields.io/badge/Backend-Node.js%20%7C%20Express-brightgreen)](https://nodejs.org/)
+[![Database](https://img.shields.io/badge/Database-PostgreSQL-blue)](https://www.postgresql.org/)
+[![Frontend](https://img.shields.io/badge/Frontend-Nuxt%204%20%7C%20Vue%203-emerald)](https://nuxt.com/)
+[![License](https://img.shields.io/badge/Assessment-Full%20Stack%20Node.js-violet)](#)
 
-A modern, beautiful, and fully functional Task Management application built with **Nuxt 4**, **Vue 3 (Composition API)**, **Pinia**, and **Tailwind CSS**. 
-
-TaskFlow allows you to easily manage your daily tasks with a premium user interface, featuring full localization (English and Arabic), browser persistence, and robust automated testing.
-
----
-
-## ✨ Features
-
-- **Full CRUD Functionality**: Easily add, edit, delete, and view task details.
-- **Premium UI/UX**: Designed with modern aesthetics using Tailwind CSS. Features glassmorphism, micro-animations, custom modals, and responsive design for mobile and desktop.
-- **Internationalization (i18n)**: Fully localized in **English (LTR)** and **Arabic (RTL)**. The layout automatically adapts to the reading direction.
-- **State Management**: Centralized, robust state management using **Pinia**, handling data fetching, task filtering (All, Pending, In Progress, Done), and search.
-- **Data Persistence**: Tasks are securely saved in the browser's `localStorage`. Your tasks remain safe even if you refresh or close the page.
-- **Optimized SVG Icons**: Icons are managed efficiently using `nuxt-svgo`, allowing seamless styling and scaling directly through Tailwind utility classes.
-- **End-to-End Testing**: Includes automated E2E tests built with **Cypress** to ensure core workflows (like adding a task) function flawlessly.
+TaskFlow is a production-grade full-stack task management application designed for team collaboration. Authenticated users can create projects, assign team members, manage tasks across dual Kanban / List views, track priority and due dates, and audit status history.
 
 ---
 
-## 🛠️ Tech Stack
+## 🌟 Key Features
 
-- **Framework**: [Nuxt 4](https://nuxt.com/) / [Vue 3](https://vuejs.org/)
-- **Styling**: [Tailwind CSS](https://tailwindcss.com/)
-- **State Management**: [Pinia](https://pinia.vuejs.org/)
-- **Localization**: [@nuxtjs/i18n](https://i18n.nuxtjs.org/)
-- **Icons**: [nuxt-svgo](https://nuxt.com/modules/nuxt-svgo)
-- **Testing**: [Cypress](https://www.cypress.io/)
+- **🔐 JWT Authentication & Secure Password Hashing**: Registration and login endpoints using `bcryptjs` and JSON Web Tokens.
+- **👑 Role-Based Access Control (RBAC)**: Supports **Admin** and **Member** roles. Admins manage project creation, editing, deletion, and member assignment.
+- **📁 Projects & Workspaces**: Users only see projects they own or are assigned to.
+- **📋 Dual Task Views (Kanban + Table List)**:
+  - **Kanban Board**: Drag or quick-select task status columns (**To Do**, **In Progress**, **Done**).
+  - **Task Table**: Filterable, sortable list view with real-time field edits.
+- **🔍 Advanced Task Filters**: Filter tasks by **Status**, **Priority** (Low, Medium, High), **Assignee**, and search keyword.
+- **📜 Task Audit Log**: Automatic change tracking for task status modifications showing who changed what and when.
+- **🧪 100% Covered Backend Automated Test Suite**: 10+ Jest & Supertest integration test cases covering auth, RBAC, projects, tasks, and validation.
+- **🐳 Docker Compose Ready**: One-command launch for PostgreSQL database and backend service.
 
 ---
 
-## 🚀 Getting Started
+## 🛠️ Technology Stack
+
+| Layer | Technology |
+|---|---|
+| **Backend API** | Node.js, Express.js, TypeScript |
+| **Database** | PostgreSQL (with built-in memory store fallback) |
+| **Authentication** | JWT (JSON Web Tokens), `bcryptjs` password hashing |
+| **Frontend Framework** | Nuxt 4 (Vue 3 Composition API) |
+| **State Management** | Pinia |
+| **Styling & UI** | Tailwind CSS, Dark Mode, Glassmorphism UI |
+| **Testing** | Jest, Supertest, Cypress E2E |
+| **DevOps** | Docker, Docker Compose |
+
+---
+
+## 🔑 Test Credentials (Seed Data)
+
+The database includes seed users ready for immediate testing:
+
+| Role | Email | Password | Permissions |
+|---|---|---|---|
+| 👑 **Admin** | `admin@taskflow.dev` | `admin123` | Create projects, manage team members, full task access |
+| 👤 **Member** | `member@taskflow.dev` | `member123` | View assigned projects, update tasks |
+
+*(You can also register new Admin or Member accounts directly from the registration page!)*
+
+---
+
+## ⚙️ Quick Start Guide
 
 ### 1. Prerequisites
-Ensure you have Node.js (v18+) and npm/pnpm/yarn installed.
+- **Node.js**: v18.0.0 or higher
+- **npm**: v9.0.0 or higher
+- *(Optional)* **Docker Compose** or **PostgreSQL** installed locally
 
-### 2. Install Dependencies
-Clone the repository and install the required dependencies:
+---
 
+### 2. Installation & Setup
+
+#### Step A: Install Dependencies
 ```bash
+# Install root & frontend dependencies
 npm install
+
+# Install backend dependencies
+cd server
+npm install
+cd ..
 ```
 
-### 3. Run the Development Server
-Start the local development server:
+#### Step B: Environment Configuration
+Create a `.env` file in the root directory (or use `.env.example` as reference):
+```env
+PORT=3001
+NODE_ENV=development
+JWT_SECRET=super-secret-jwt-key-taskflow-2026
+JWT_EXPIRES_IN=7d
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/taskflow
+USE_IN_MEMORY_DB=true
+```
+*(Note: `USE_IN_MEMORY_DB=true` allows the application to run out-of-the-box without requiring local PostgreSQL configuration. Set to `false` when connecting to a real PostgreSQL instance).*
 
+---
+
+### 3. Running the Application
+
+#### Option 1: Development Mode (Concurrent Backend + Frontend)
+
+**Terminal 1 — Run Backend API Server:**
+```bash
+cd server
+npm run dev
+```
+*Backend API will start at `http://localhost:3001`*
+
+**Terminal 2 — Run Nuxt 4 Frontend Server:**
 ```bash
 npm run dev
 ```
-
-The app will be available at `http://localhost:3000`.
+*Frontend Web App will start at `http://localhost:3000`*
 
 ---
 
-## 🧪 Testing with Cypress
+#### Option 2: Docker Compose Launch (Production Mode)
 
-This project uses Cypress for End-to-End (E2E) testing to ensure the UI behaves as expected. The tests simulate real user interactions, such as creating new tasks.
-
-To run the Cypress tests, use one of the following commands:
-
-**Run tests in the background (Headless mode):**
+To launch PostgreSQL and the Backend Server via Docker:
 ```bash
-npm run test:e2e
+docker-compose up --build -d
 ```
 
-**Open the Cypress interactive UI (Browser mode):**
+---
+
+## 🧪 Testing
+
+### Running Backend Unit & Integration Tests (Jest + Supertest)
 ```bash
-npm run test:e2e:open
+cd server
+npm test
 ```
 
-*(Note: Ensure your Nuxt development server is running before executing the tests. The Cypress configuration is set to point to Nuxt's IPv6 localhost `http://[::1]:3000` to prevent port conflicts with other local backend services).*
+**Test Coverage Summary:**
+- `POST /api/auth/login` (Admin & Member authentication)
+- `POST /api/auth/register` (New user creation with hashed passwords)
+- `POST /api/projects` (Admin project creation & RBAC enforcement)
+- `POST /api/projects/:id/members` (Member assignment)
+- `POST /api/projects/:id/tasks` (Task creation)
+- `GET /api/projects/:id/tasks` (Filtering by Status, Priority & Assignee)
+- `PUT /api/projects/:id/tasks/:id` (Task updates & Audit Log entry generation)
+- `DELETE /api/projects/:id/tasks/:id` (Task deletion)
 
 ---
 
-## 📂 Project Structure
+## 📡 API Reference Documentation
 
-- `app/components/` - Reusable Vue components (AppHeader, TaskCard, TaskForm, TaskList, TaskFilters).
-- `app/pages/` - Application routes (`index.vue` for the main list, `tasks/[id].vue` for task details).
-- `app/stores/` - Pinia stores (`tasks.ts` handles the application state and `localStorage`).
-- `assets/icons/` - Raw SVG files automatically processed by `nuxt-svgo`.
-- `cypress/e2e/` - Cypress test specs (`add_task.cy.ts`).
-- `i18n/lang/` - Localization JSON dictionaries (`ar.json` and `en.json`).
+### Authentication Endpoints
+- `POST /api/auth/register` — Register new user (`name`, `email`, `password`, `role`)
+- `POST /api/auth/login` — Login user (`email`, `password`) & receive JWT token
+- `GET /api/auth/me` — Fetch currently authenticated user profile
+
+### Projects Endpoints (Protected by JWT)
+- `GET /api/projects` — List accessible projects for current user
+- `POST /api/projects` — Create project *(Admin only)*
+- `GET /api/projects/:id` — Get project detail with member list
+- `PUT /api/projects/:id` — Update project *(Admin only)*
+- `DELETE /api/projects/:id` — Delete project *(Admin only)*
+- `POST /api/projects/:id/members` — Add user to project *(Admin only)*
+- `DELETE /api/projects/:id/members/:userId` — Remove user from project *(Admin only)*
+
+### Tasks Endpoints (Protected by JWT + Project Membership)
+- `GET /api/projects/:projectId/tasks` — List project tasks (QueryParams: `status`, `priority`, `assigneeId`, `search`)
+- `POST /api/projects/:projectId/tasks` — Create task inside project
+- `GET /api/projects/:projectId/tasks/:taskId` — Get task detail with audit logs
+- `PUT /api/projects/:projectId/tasks/:taskId` — Update task status/details
+- `DELETE /api/projects/:projectId/tasks/:taskId` — Delete task
 
 ---
 
-**Built with ❤️ for productivity.**
+## 📂 Project Architecture
+
+```
+task-flow/
+├── server/                      # Node.js + Express REST API Backend
+│   ├── src/
+│   │   ├── config/              # Environment & DB connection
+│   │   ├── db/                  # DB repository, migrations, seeds, memory store
+│   │   ├── middleware/          # JWT Auth, RBAC, Error Handler
+│   │   ├── modules/
+│   │   │   ├── auth/            # Register / Login / JWT router
+│   │   │   ├── users/           # User listing endpoint
+│   │   │   ├── projects/        # Project CRUD & Team Members
+│   │   │   └── tasks/           # Task CRUD & Audit logs
+│   │   ├── app.ts               # Express configuration
+│   │   └── server.ts            # Server entrypoint
+│   └── tests/                   # Jest + Supertest API test suite
+│
+├── app/                         # Nuxt 4 (Vue 3) Web Application
+│   ├── components/              # Vue UI components (Form, Header, Audit Modal)
+│   ├── middleware/              # Global client-side auth router guard
+│   ├── pages/                   # File-based routes (Auth, Projects list, Kanban Board)
+│   ├── stores/                  # Pinia stores (auth, projects, tasks)
+│   └── types/                   # TypeScript interfaces (Task, Project, User)
+│
+├── docker-compose.yml           # Docker orchestration schema
+├── .env.example                 # Example environment variables
+└── README.md                    # Project documentation
+```
+
+---
+
+**Built with ❤️ for full-stack engineering excellence.**

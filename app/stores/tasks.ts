@@ -1,82 +1,29 @@
 import { defineStore } from 'pinia'
-import { ref, computed, watch } from 'vue'
-import type { Task, TaskFormData, FilterStatus } from '~/types/task'
-
-// --- Mock seed data ---
-const SEED_TASKS: Task[] = [
-  {
-    id: '1',
-    title: 'Design System Setup',
-    description: 'Establish Tailwind design tokens, typography scale, and color palette for the project.',
-    status: 'Done',
-    dueDate: '2026-07-10',
-    createdAt: '2026-07-01T08:00:00Z',
-  },
-  {
-    id: '2',
-    title: 'API Integration',
-    description: 'Connect the frontend to the REST API endpoints for user authentication and data fetching.',
-    status: 'In Progress',
-    dueDate: '2026-07-25',
-    createdAt: '2026-07-05T09:30:00Z',
-  },
-  {
-    id: '3',
-    title: 'Write Unit Tests',
-    description: 'Cover all store actions and key components with Cypress E2E tests to ensure stability.',
-    status: 'Pending',
-    dueDate: '2026-07-30',
-    createdAt: '2026-07-06T10:00:00Z',
-  },
-  {
-    id: '4',
-    title: 'Performance Audit',
-    description: 'Run Lighthouse audits and optimize bundle size, lazy loading, and image compression.',
-    status: 'Pending',
-    dueDate: '2026-08-05',
-    createdAt: '2026-07-07T11:00:00Z',
-  },
-  {
-    id: '5',
-    title: 'User Acceptance Testing',
-    description: 'Coordinate with stakeholders to perform UAT sessions and gather feedback.',
-    status: 'In Progress',
-    dueDate: '2026-07-22',
-    createdAt: '2026-07-08T14:00:00Z',
-  },
-  {
-    id: '6',
-    title: 'Deploy to Production',
-    description: 'Set up CI/CD pipeline, configure environment variables, and deploy to Vercel.',
-    status: 'Pending',
-    dueDate: '2026-08-10',
-    createdAt: '2026-07-09T09:00:00Z',
-  },
-]
-
-// LocalStorage key
-const STORAGE_KEY = 'taskflow_tasks'
-
-function generateId(): string {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2)
-}
+import { ref, computed } from 'vue'
+import type { Task, TaskFormData, FilterStatus, FilterPriority } from '~/types/task'
+import { useAuthStore } from './auth'
+import { getApiUrl } from '~/utils/api'
 
 export const useTasksStore = defineStore('tasks', () => {
-  // --- State ---
   const tasks = ref<Task[]>([])
+  const currentTask = ref<Task | null>(null)
   const isLoading = ref(false)
   const error = ref<string | null>(null)
+
   const filterStatus = ref<FilterStatus>('All')
+  const filterPriority = ref<FilterPriority>('All')
+  const filterAssigneeId = ref<string>('All')
   const searchQuery = ref('')
+  const activeProjectId = ref<string | null>(null)
 
-  // Watch for changes and save to local storage
-  watch(tasks, (newTasks) => {
-    if (import.meta.client && !isLoading.value) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(newTasks))
-    }
-  }, { deep: true })
+  const authStore = useAuthStore()
 
-  // --- Getters ---
+  const getHeaders = () => ({
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${authStore.token}`,
+  })
+
+  // Getters
   const filteredTasks = computed(() => {
     let result = tasks.value
 
@@ -84,9 +31,17 @@ export const useTasksStore = defineStore('tasks', () => {
       result = result.filter((t) => t.status === filterStatus.value)
     }
 
+    if (filterPriority.value !== 'All') {
+      result = result.filter((t) => t.priority === filterPriority.value)
+    }
+
+    if (filterAssigneeId.value !== 'All') {
+      result = result.filter((t) => t.assignee_id === filterAssigneeId.value)
+    }
+
     if (searchQuery.value.trim()) {
       const q = searchQuery.value.toLowerCase()
-      result = result.filter((t) => t.title.toLowerCase().includes(q))
+      result = result.filter((t) => t.title.toLowerCase().includes(q) || t.description.toLowerCase().includes(q))
     }
 
     return result
@@ -97,69 +52,151 @@ export const useTasksStore = defineStore('tasks', () => {
 
   const countByStatus = computed(() => ({
     All: tasks.value.length,
-    Pending: tasks.value.filter((t) => t.status === 'Pending').length,
+    'To Do': tasks.value.filter((t) => t.status === 'To Do').length,
     'In Progress': tasks.value.filter((t) => t.status === 'In Progress').length,
     Done: tasks.value.filter((t) => t.status === 'Done').length,
   }))
 
-  // --- Actions ---
-  const fetchTasks = async () => {
+  const tasksByStatus = computed(() => ({
+    'To Do': filteredTasks.value.filter((t) => t.status === 'To Do'),
+    'In Progress': filteredTasks.value.filter((t) => t.status === 'In Progress'),
+    Done: filteredTasks.value.filter((t) => t.status === 'Done'),
+  }))
+
+  // Actions
+  const fetchTasks = async (projectId: string) => {
+    if (!authStore.token || !projectId) return
+    activeProjectId.value = projectId
     isLoading.value = true
     error.value = null
     try {
-      // Simulate slight network delay for UX
-      await new Promise(resolve => setTimeout(resolve, 400))
-      
-      if (import.meta.client) {
-        const stored = localStorage.getItem(STORAGE_KEY)
-        if (stored) {
-          tasks.value = JSON.parse(stored)
-        } else {
-          tasks.value = [...SEED_TASKS]
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks.value))
-        }
+      const queryParams = new URLSearchParams()
+      if (filterStatus.value !== 'All') queryParams.append('status', filterStatus.value)
+      if (filterPriority.value !== 'All') queryParams.append('priority', filterPriority.value)
+      if (filterAssigneeId.value !== 'All') queryParams.append('assigneeId', filterAssigneeId.value)
+      if (searchQuery.value.trim()) queryParams.append('search', searchQuery.value.trim())
+
+      const res = await fetch(getApiUrl(`/api/projects/${projectId}/tasks?${queryParams.toString()}`), {
+        headers: getHeaders(),
+      })
+      const data = await res.json()
+
+      if (res.ok && data.success) {
+        tasks.value = data.tasks
       } else {
-        tasks.value = [...SEED_TASKS]
+        error.value = data.message || 'Failed to fetch tasks'
       }
-    }
-    catch (e: unknown) {
-      error.value = e instanceof Error ? e.message : 'Failed to load tasks'
-    }
-    finally {
+    } catch (e: any) {
+      error.value = e.message || 'Network error fetching tasks'
+    } finally {
       isLoading.value = false
     }
   }
 
-  const addTask = (formData: TaskFormData): Task => {
-    const task: Task = {
-      id: generateId(),
-      ...formData,
-      createdAt: new Date().toISOString(),
+  const fetchTaskById = async (projectId: string, taskId: string): Promise<Task | null> => {
+    if (!authStore.token) return null
+    isLoading.value = true
+    try {
+      const res = await fetch(getApiUrl(`/api/projects/${projectId}/tasks/${taskId}`), {
+        headers: getHeaders(),
+      })
+      const data = await res.json()
+      if (res.ok && data.success) {
+        currentTask.value = data.task
+        return data.task
+      }
+      return null
+    } catch {
+      return null
+    } finally {
+      isLoading.value = false
     }
-    tasks.value.unshift(task)
-    return task
   }
 
-  const updateTask = (id: string, patch: Partial<TaskFormData>): boolean => {
-    const index = tasks.value.findIndex((t) => t.id === id)
-    if (index === -1) return false
-    tasks.value[index] = { ...tasks.value[index], ...patch }
-    return true
+  const addTask = async (projectId: string, formData: TaskFormData): Promise<Task | null> => {
+    if (!authStore.token) return null
+    isLoading.value = true
+    try {
+      const res = await fetch(getApiUrl(`/api/projects/${projectId}/tasks`), {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(formData),
+      })
+      const data = await res.json()
+      if (res.ok && data.success) {
+        await fetchTasks(projectId)
+        return data.task
+      } else {
+        error.value = data.message || 'Failed to add task'
+        return null
+      }
+    } catch (e: any) {
+      error.value = e.message || 'Network error adding task'
+      return null
+    } finally {
+      isLoading.value = false
+    }
   }
 
-  const deleteTask = (id: string): boolean => {
-    const index = tasks.value.findIndex((t) => t.id === id)
-    if (index === -1) return false
-    tasks.value.splice(index, 1)
-    return true
+  const updateTask = async (projectId: string, id: string, patch: Partial<TaskFormData>): Promise<boolean> => {
+    if (!authStore.token) return false
+    isLoading.value = true
+    try {
+      const res = await fetch(getApiUrl(`/api/projects/${projectId}/tasks/${id}`), {
+        method: 'PUT',
+        headers: getHeaders(),
+        body: JSON.stringify(patch),
+      })
+      const data = await res.json()
+      if (res.ok && data.success) {
+        await fetchTasks(projectId)
+        return true
+      } else {
+        error.value = data.message || 'Failed to update task'
+        return false
+      }
+    } catch (e: any) {
+      error.value = e.message || 'Network error updating task'
+      return false
+    } finally {
+      isLoading.value = false
+    }
   }
 
-  const getTaskById = (id: string): Task | undefined => {
-    return tasks.value.find((t) => t.id === id)
+  const deleteTask = async (projectId: string, id: string): Promise<boolean> => {
+    if (!authStore.token) return false
+    isLoading.value = true
+    try {
+      const res = await fetch(getApiUrl(`/api/projects/${projectId}/tasks/${id}`), {
+        method: 'DELETE',
+        headers: getHeaders(),
+      })
+      const data = await res.json()
+      if (res.ok && data.success) {
+        tasks.value = tasks.value.filter(t => t.id !== id)
+        return true
+      } else {
+        error.value = data.message || 'Failed to delete task'
+        return false
+      }
+    } catch (e: any) {
+      error.value = e.message || 'Network error deleting task'
+      return false
+    } finally {
+      isLoading.value = false
+    }
   }
 
   const setFilter = (status: FilterStatus) => {
     filterStatus.value = status
+  }
+
+  const setPriorityFilter = (priority: FilterPriority) => {
+    filterPriority.value = priority
+  }
+
+  const setAssigneeFilter = (assigneeId: string) => {
+    filterAssigneeId.value = assigneeId
   }
 
   const setSearch = (query: string) => {
@@ -167,24 +204,27 @@ export const useTasksStore = defineStore('tasks', () => {
   }
 
   return {
-    // State
     tasks,
+    currentTask,
     isLoading,
     error,
     filterStatus,
+    filterPriority,
+    filterAssigneeId,
     searchQuery,
-    // Getters
     filteredTasks,
     totalCount,
     filteredCount,
     countByStatus,
-    // Actions
+    tasksByStatus,
     fetchTasks,
+    fetchTaskById,
     addTask,
     updateTask,
     deleteTask,
-    getTaskById,
     setFilter,
+    setPriorityFilter,
+    setAssigneeFilter,
     setSearch,
   }
 })

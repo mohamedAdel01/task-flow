@@ -33,5 +33,10 @@ export default defineNuxtConfig({
     defaultLocale: 'en',
     strategy: 'no_prefix',
     langDir: 'lang'
+  },
+  nitro: {
+    routeRules: {
+      '/api/**': { proxy: 'http://localhost:3001/api/**' }
+    }
   }
 })
