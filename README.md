@@ -1,7 +1,7 @@
 # 🚀 TaskFlow — Full-Stack Production Task Management Platform
 
 [![Node.js](https://img.shields.io/badge/Backend-Node.js%20%7C%20Express-brightgreen)](https://nodejs.org/)
-[![Database](https://img.shields.io/badge/Database-PostgreSQL-blue)](https://www.postgresql.org/)
+[![Database](https://img.shields.io/badge/Database-MySQL-blue)](https://www.mysql.com/)
 [![Frontend](https://img.shields.io/badge/Frontend-Nuxt%204%20%7C%20Vue%203-emerald)](https://nuxt.com/)
 [![License](https://img.shields.io/badge/Assessment-Full%20Stack%20Node.js-violet)](#)
 
@@ -29,7 +29,7 @@ TaskFlow is a production-grade full-stack task management application designed f
 | Layer | Technology |
 |---|---|
 | **Backend API** | Node.js, Express.js, TypeScript |
-| **Database** | PostgreSQL (with built-in memory store fallback) |
+| **Database** | MySQL (using `mysql2` with built-in memory store fallback) |
 | **Authentication** | JWT (JSON Web Tokens), `bcryptjs` password hashing |
 | **Frontend Framework** | Nuxt 4 (Vue 3 Composition API) |
 | **State Management** | Pinia |

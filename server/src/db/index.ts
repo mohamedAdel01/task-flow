@@ -1,4 +1,4 @@
-import { Pool } from 'pg';
+import mysql, { Pool } from 'mysql2/promise';
 import { config } from '../config/env';
 import { memoryStore, UserRow, ProjectRow, ProjectMemberRow, TaskRow, AuditLogRow } from './memoryStore';
 
@@ -6,12 +6,9 @@ export let pool: Pool | null = null;
 
 if (!config.useInMemoryDb) {
   try {
-    pool = new Pool({
-      connectionString: config.databaseUrl,
-      connectionTimeoutMillis: 2000,
-    });
+    pool = mysql.createPool(config.databaseUrl);
   } catch (err) {
-    console.warn('PostgreSQL Pool initialization failed, falling back to in-memory store:', err);
+    console.warn('MySQL Pool initialization failed, falling back to in-memory store:', err);
     pool = null;
   }
 }
@@ -24,11 +21,11 @@ async function safeQuery<T>(queryFn: (p: Pool) => Promise<T>, fallbackFn: () => 
       if (
         err?.code === 'ECONNREFUSED' ||
         err?.code === 'ENOTFOUND' ||
-        err?.code === '28P01' ||
+        err?.code === 'ER_ACCESS_DENIED_ERROR' ||
         err?.message?.includes('ECONNREFUSED') ||
         err?.name === 'AggregateError'
       ) {
-        console.warn('⚠️ PostgreSQL server is not reachable on localhost:5432. Seamlessly falling back to built-in Memory Store.');
+        console.warn('⚠️ MySQL server is not reachable on localhost:3306. Seamlessly falling back to built-in Memory Store.');
         pool = null;
         return await fallbackFn();
       }
@@ -43,8 +40,8 @@ export const db = {
   async findUserByEmail(email: string): Promise<UserRow | null> {
     return safeQuery(
       async (p) => {
-        const res = await p.query('SELECT * FROM users WHERE LOWER(email) = LOWER($1)', [email]);
-        return res.rows[0] || null;
+        const [rows] = await p.query<any[]>('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [email]);
+        return rows[0] || null;
       },
       () => {
         const user = memoryStore.users.find(u => u.email.toLowerCase() === email.toLowerCase());
@@ -56,8 +53,8 @@ export const db = {
   async findUserById(id: string): Promise<UserRow | null> {
     return safeQuery(
       async (p) => {
-        const res = await p.query('SELECT * FROM users WHERE id = $1', [id]);
-        return res.rows[0] || null;
+        const [rows] = await p.query<any[]>('SELECT * FROM users WHERE id = ?', [id]);
+        return rows[0] || null;
       },
       () => {
         const user = memoryStore.users.find(u => u.id === id);
@@ -71,11 +68,11 @@ export const db = {
     const newUser: UserRow = { ...user, created_at };
     return safeQuery(
       async (p) => {
-        const res = await p.query(
-          'INSERT INTO users (id, name, email, password_hash, role, created_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
+        await p.query(
+          'INSERT INTO users (id, name, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)',
           [newUser.id, newUser.name, newUser.email, newUser.password_hash, newUser.role, newUser.created_at]
         );
-        return res.rows[0];
+        return newUser;
       },
       () => {
         memoryStore.users.push(newUser);
@@ -87,8 +84,8 @@ export const db = {
   async listUsers(): Promise<Omit<UserRow, 'password_hash'>[]> {
     return safeQuery(
       async (p) => {
-        const res = await p.query('SELECT id, name, email, role, created_at FROM users ORDER BY name ASC');
-        return res.rows;
+        const [rows] = await p.query<any[]>('SELECT id, name, email, role, created_at FROM users ORDER BY name ASC');
+        return rows;
       },
       () => memoryStore.users.map(({ password_hash, ...rest }) => rest)
     );
@@ -98,17 +95,17 @@ export const db = {
   async getUserProjects(userId: string): Promise<(ProjectRow & { role?: string; member_count?: number })[]> {
     return safeQuery(
       async (p) => {
-        const res = await p.query(
+        const [rows] = await p.query<any[]>(
           `SELECT p.*, 
-                  COUNT(pm.user_id)::int as member_count
+                  COUNT(pm.user_id) as member_count
            FROM projects p
            JOIN project_members pm ON p.id = pm.project_id
-           WHERE pm.user_id = $1
+           WHERE pm.user_id = ?
            GROUP BY p.id
            ORDER BY p.updated_at DESC`,
           [userId]
         );
-        return res.rows;
+        return rows;
       },
       () => {
         const userProjectIds = memoryStore.projectMembers
@@ -129,8 +126,8 @@ export const db = {
   async getProjectById(projectId: string): Promise<ProjectRow | null> {
     return safeQuery(
       async (p) => {
-        const res = await p.query('SELECT * FROM projects WHERE id = $1', [projectId]);
-        return res.rows[0] || null;
+        const [rows] = await p.query<any[]>('SELECT * FROM projects WHERE id = ?', [projectId]);
+        return rows[0] || null;
       },
       () => memoryStore.projects.find(p => p.id === projectId) || null
     );
@@ -142,16 +139,16 @@ export const db = {
 
     return safeQuery(
       async (p) => {
-        const res = await p.query(
-          'INSERT INTO projects (id, name, description, owner_id, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
+        await p.query(
+          'INSERT INTO projects (id, name, description, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
           [newProject.id, newProject.name, newProject.description, newProject.owner_id, newProject.created_at, newProject.updated_at]
         );
-        await p.query('INSERT INTO project_members (project_id, user_id, joined_at) VALUES ($1, $2, $3)', [
+        await p.query('INSERT INTO project_members (project_id, user_id, joined_at) VALUES (?, ?, ?)', [
           newProject.id,
           newProject.owner_id,
           now,
         ]);
-        return res.rows[0];
+        return newProject;
       },
       () => {
         memoryStore.projects.push(newProject);
@@ -169,11 +166,12 @@ export const db = {
     const now = new Date().toISOString();
     return safeQuery(
       async (p) => {
-        const res = await p.query(
-          'UPDATE projects SET name = $1, description = $2, updated_at = $3 WHERE id = $4 RETURNING *',
+        await p.query(
+          'UPDATE projects SET name = ?, description = ?, updated_at = ? WHERE id = ?',
           [name, description, now, id]
         );
-        return res.rows[0] || null;
+        const [rows] = await p.query<any[]>('SELECT * FROM projects WHERE id = ?', [id]);
+        return rows[0] || null;
       },
       () => {
         const proj = memoryStore.projects.find(p => p.id === id);
@@ -189,10 +187,10 @@ export const db = {
   async deleteProject(id: string): Promise<boolean> {
     return safeQuery(
       async (p) => {
-        await p.query('DELETE FROM tasks WHERE project_id = $1', [id]);
-        await p.query('DELETE FROM project_members WHERE project_id = $1', [id]);
-        const res = await p.query('DELETE FROM projects WHERE id = $1', [id]);
-        return (res.rowCount || 0) > 0;
+        await p.query('DELETE FROM tasks WHERE project_id = ?', [id]);
+        await p.query('DELETE FROM project_members WHERE project_id = ?', [id]);
+        const [result]: any = await p.query('DELETE FROM projects WHERE id = ?', [id]);
+        return (result.affectedRows || 0) > 0;
       },
       () => {
         memoryStore.tasks = memoryStore.tasks.filter(t => t.project_id !== id);
@@ -208,14 +206,14 @@ export const db = {
   async getProjectMembers(projectId: string): Promise<Omit<UserRow, 'password_hash'>[]> {
     return safeQuery(
       async (p) => {
-        const res = await p.query(
+        const [rows] = await p.query<any[]>(
           `SELECT u.id, u.name, u.email, u.role, u.created_at
            FROM users u
            JOIN project_members pm ON u.id = pm.user_id
-           WHERE pm.project_id = $1`,
+           WHERE pm.project_id = ?`,
           [projectId]
         );
-        return res.rows;
+        return rows;
       },
       () => {
         const memberUserIds = memoryStore.projectMembers
@@ -231,11 +229,11 @@ export const db = {
   async isUserProjectMember(projectId: string, userId: string): Promise<boolean> {
     return safeQuery(
       async (p) => {
-        const res = await p.query(
-          'SELECT 1 FROM project_members WHERE project_id = $1 AND user_id = $2',
+        const [rows] = await p.query<any[]>(
+          'SELECT 1 FROM project_members WHERE project_id = ? AND user_id = ?',
           [projectId, userId]
         );
-        return res.rows.length > 0;
+        return rows.length > 0;
       },
       () => memoryStore.projectMembers.some(pm => pm.project_id === projectId && pm.user_id === userId)
     );
@@ -248,7 +246,7 @@ export const db = {
     const joined_at = new Date().toISOString();
     return safeQuery(
       async (p) => {
-        await p.query('INSERT INTO project_members (project_id, user_id, joined_at) VALUES ($1, $2, $3)', [
+        await p.query('INSERT INTO project_members (project_id, user_id, joined_at) VALUES (?, ?, ?)', [
           projectId,
           userId,
           joined_at,
@@ -265,7 +263,7 @@ export const db = {
   async removeProjectMember(projectId: string, userId: string): Promise<boolean> {
     return safeQuery(
       async (p) => {
-        await p.query('DELETE FROM project_members WHERE project_id = $1 AND user_id = $2', [projectId, userId]);
+        await p.query('DELETE FROM project_members WHERE project_id = ? AND user_id = ?', [projectId, userId]);
         return true;
       },
       () => {
@@ -291,33 +289,31 @@ export const db = {
           FROM tasks t
           LEFT JOIN users c ON t.creator_id = c.id
           LEFT JOIN users a ON t.assignee_id = a.id
-          WHERE t.project_id = $1
+          WHERE t.project_id = ?
         `;
         const params: any[] = [projectId];
-        let paramIdx = 2;
 
         if (filters?.status && filters.status !== 'All') {
-          query += ` AND t.status = $${paramIdx++}`;
+          query += ` AND t.status = ?`;
           params.push(filters.status);
         }
         if (filters?.priority && filters.priority !== 'All') {
-          query += ` AND t.priority = $${paramIdx++}`;
+          query += ` AND t.priority = ?`;
           params.push(filters.priority);
         }
         if (filters?.assigneeId && filters.assigneeId !== 'All') {
-          query += ` AND t.assignee_id = $${paramIdx++}`;
+          query += ` AND t.assignee_id = ?`;
           params.push(filters.assigneeId);
         }
         if (filters?.search?.trim()) {
-          query += ` AND (LOWER(t.title) LIKE $${paramIdx} OR LOWER(t.description) LIKE $${paramIdx})`;
-          params.push(`%${filters.search.trim().toLowerCase()}%`);
-          paramIdx++;
+          query += ` AND (LOWER(t.title) LIKE ? OR LOWER(t.description) LIKE ?)`;
+          params.push(`%${filters.search.trim().toLowerCase()}%`, `%${filters.search.trim().toLowerCase()}%`);
         }
 
         query += ` ORDER BY t.created_at DESC`;
 
-        const res = await p.query(query, params);
-        return res.rows;
+        const [rows] = await p.query<any[]>(query, params);
+        return rows;
       },
       () => {
         let tasks = memoryStore.tasks.filter(t => t.project_id === projectId);
@@ -354,8 +350,8 @@ export const db = {
   async getTaskById(taskId: string): Promise<TaskRow | null> {
     return safeQuery(
       async (p) => {
-        const res = await p.query('SELECT * FROM tasks WHERE id = $1', [taskId]);
-        return res.rows[0] || null;
+        const [rows] = await p.query<any[]>('SELECT * FROM tasks WHERE id = ?', [taskId]);
+        return rows[0] || null;
       },
       () => memoryStore.tasks.find(t => t.id === taskId) || null
     );
@@ -367,9 +363,9 @@ export const db = {
 
     return safeQuery(
       async (p) => {
-        const res = await p.query(
+        await p.query(
           `INSERT INTO tasks (id, project_id, title, description, status, priority, due_date, creator_id, assignee_id, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             newTask.id,
             newTask.project_id,
@@ -384,7 +380,7 @@ export const db = {
             newTask.updated_at,
           ]
         );
-        return res.rows[0];
+        return newTask;
       },
       () => {
         memoryStore.tasks.push(newTask);
@@ -417,10 +413,10 @@ export const db = {
 
     return safeQuery(
       async (p) => {
-        const res = await p.query(
+        await p.query(
           `UPDATE tasks 
-           SET title = $1, description = $2, status = $3, priority = $4, due_date = $5, assignee_id = $6, updated_at = $7
-           WHERE id = $8 RETURNING *`,
+           SET title = ?, description = ?, status = ?, priority = ?, due_date = ?, assignee_id = ?, updated_at = ?
+           WHERE id = ?`,
           [
             updatedTask.title,
             updatedTask.description,
@@ -432,7 +428,7 @@ export const db = {
             id,
           ]
         );
-        return res.rows[0] || null;
+        return updatedTask;
       },
       () => {
         const idx = memoryStore.tasks.findIndex(t => t.id === id);
@@ -447,8 +443,8 @@ export const db = {
   async deleteTask(id: string): Promise<boolean> {
     return safeQuery(
       async (p) => {
-        const res = await p.query('DELETE FROM tasks WHERE id = $1', [id]);
-        return (res.rowCount || 0) > 0;
+        const [result]: any = await p.query('DELETE FROM tasks WHERE id = ?', [id]);
+        return (result.affectedRows || 0) > 0;
       },
       () => {
         const initialLen = memoryStore.tasks.length;
@@ -462,12 +458,12 @@ export const db = {
   async createAuditLog(log: AuditLogRow): Promise<AuditLogRow> {
     return safeQuery(
       async (p) => {
-        const res = await p.query(
+        await p.query(
           `INSERT INTO task_audit_log (id, task_id, user_id, old_status, new_status, changed_at)
-           VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+           VALUES (?, ?, ?, ?, ?, ?)`,
           [log.id, log.task_id, log.user_id, log.old_status, log.new_status, log.changed_at]
         );
-        return res.rows[0];
+        return log;
       },
       () => {
         memoryStore.auditLogs.push(log);
@@ -479,15 +475,15 @@ export const db = {
   async getTaskAuditLogs(taskId: string): Promise<any[]> {
     return safeQuery(
       async (p) => {
-        const res = await p.query(
+        const [rows] = await p.query<any[]>(
           `SELECT l.*, u.name as user_name, u.email as user_email
            FROM task_audit_log l
            JOIN users u ON l.user_id = u.id
-           WHERE l.task_id = $1
+           WHERE l.task_id = ?
            ORDER BY l.changed_at DESC`,
           [taskId]
         );
-        return res.rows;
+        return rows;
       },
       () => {
         return memoryStore.auditLogs

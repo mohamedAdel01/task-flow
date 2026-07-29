@@ -12,7 +12,10 @@ async function migrate() {
     const sqlPath = path.join(__dirname, 'migrations', '001_initial.sql');
     const sql = fs.readFileSync(sqlPath, 'utf8');
     console.log('Running database migration...');
-    await pool.query(sql);
+    const statements = sql.split(';').map(s => s.trim()).filter(s => s.length > 0);
+    for (const stmt of statements) {
+      await pool.query(stmt);
+    }
     console.log('Migration completed successfully!');
   } catch (err) {
     console.error('Migration failed:', err);

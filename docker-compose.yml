@@ -1,20 +1,19 @@
 version: '3.8'
 
 services:
-  postgres:
-    image: postgres:15-alpine
-    container_name: taskflow-postgres
+  mysql:
+    image: mysql:8.0
+    container_name: taskflow-mysql
     restart: always
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgrespassword
-      POSTGRES_DB: taskflow
+      MYSQL_ROOT_PASSWORD: password
+      MYSQL_DATABASE: taskflow
     ports:
-      - "5432:5432"
+      - "3306:3306"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -29,14 +28,15 @@ services:
       - "3001:3001"
     environment:
       PORT: 3001
+      SERVER_PORT: 3001
       NODE_ENV: production
       JWT_SECRET: super-secret-jwt-key-taskflow-2026
       JWT_EXPIRES_IN: 7d
-      DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/taskflow
+      DATABASE_URL: mysql://root:password@mysql:3306/taskflow
       USE_IN_MEMORY_DB: "false"
     depends_on:
-      postgres:
+      mysql:
         condition: service_healthy
 
 volumes:
-  postgres_data:
+  mysql_data:

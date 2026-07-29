@@ -8,6 +8,6 @@ export const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   jwtSecret: process.env.JWT_SECRET || 'super-secret-jwt-key-taskflow-2026',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
-  databaseUrl: process.env.DATABASE_URL || 'postgres://postgres:postgres@localhost:5432/taskflow',
+  databaseUrl: process.env.DATABASE_URL || 'mysql://root:password@localhost:3306/taskflow',
   useInMemoryDb: process.env.USE_IN_MEMORY_DB === 'true' || process.env.NODE_ENV === 'test'
 };
